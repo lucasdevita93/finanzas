@@ -31,6 +31,10 @@ function ProximasCuotas({ onCerrar }) {
   const [medioExpandido, setMedioExpandido] = useState(null)
   const [recurrentesAbierto, setRecurrentesAbierto] = useState(false)
   const [categoriaRecurrenteExpandida, setCategoriaRecurrenteExpandida] = useState(null)
+  // Vista del desglose de recurrentes: 'categoria' (tipo de gasto) o 'medio'
+  const [vistaRecurrentes, setVistaRecurrentes] = useState('categoria')
+  const [medioRecurrenteExpandido, setMedioRecurrenteExpandido] = useState(null)
+  const [catDeMedioRecurrenteExpandida, setCatDeMedioRecurrenteExpandida] = useState(null)
   const [cuotasAbierto, setCuotasAbierto] = useState(false)
 
   useEffect(() => {
@@ -136,6 +140,67 @@ function ProximasCuotas({ onCerrar }) {
     }))
     .sort((a, b) => b.total - a.total)
 
+  // Agrupar recurrentes por medio de pago, y dentro de cada medio por categoría
+  const agruparPorCategoria = (lista) => {
+    const mapa = {}
+    lista.forEach(r => {
+      const clave = r.categoria_nombre || 'Sin categoría'
+      if (!mapa[clave]) mapa[clave] = []
+      mapa[clave].push(r)
+    })
+    return Object.entries(mapa)
+      .map(([categoria, items]) => ({
+        categoria,
+        items,
+        total: items.reduce((sum, r) => sum + parteRecurrente(r), 0),
+      }))
+      .sort((a, b) => b.total - a.total)
+  }
+  const porMedioRecurrenteMap = {}
+  recurrentes.forEach(r => {
+    const clave = r.medio_de_pago_nombre || 'Sin medio'
+    if (!porMedioRecurrenteMap[clave]) porMedioRecurrenteMap[clave] = []
+    porMedioRecurrenteMap[clave].push(r)
+  })
+  const porMedioRecurrente = Object.entries(porMedioRecurrenteMap)
+    .map(([medio, items]) => ({
+      medio,
+      categorias: agruparPorCategoria(items),
+      total: items.reduce((sum, r) => sum + parteRecurrente(r), 0),
+    }))
+    .sort((a, b) => b.total - a.total)
+
+  function cambiarVistaRecurrentes(vista) {
+    setVistaRecurrentes(vista)
+    setCategoriaRecurrenteExpandida(null)
+    setMedioRecurrenteExpandido(null)
+    setCatDeMedioRecurrenteExpandida(null)
+  }
+
+  // Detalle de cada recurrente (compartido entre las dos vistas)
+  function listaRecurrentes(items, mostrarMedio) {
+    return (
+      <ul className="lista-gastos cuotas-detalle">
+        {[...items]
+          .sort((a, b) => parteRecurrente(b) - parteRecurrente(a))
+          .map(r => (
+            <li key={r.id} className="gasto-item">
+              <div className="gasto-item__info">
+                <span className="gasto-item__desc">{r.descripcion || r.categoria_nombre}</span>
+                <span className="gasto-item__fecha">
+                  {mostrarMedio ? (r.medio_de_pago_nombre || 'Sin medio') : r.categoria_nombre}
+                  {r.compartido && ' · compartido'}
+                </span>
+              </div>
+              <div className="gasto-item__derecha">
+                <span className="gasto-item__importe">{formatearPesos(parteRecurrente(r))}</span>
+              </div>
+            </li>
+          ))}
+      </ul>
+    )
+  }
+
   // Total comprometido del mes = cuotas de tus medios + recurrentes estimados.
   // La sección "compartidas pagadas por el otro" queda aparte, no suma acá.
   const totalComprometido = totalMes + totalRecurrentes
@@ -202,41 +267,83 @@ function ProximasCuotas({ onCerrar }) {
                         </div>
                       </div>
                       {recurrentesAbierto && (
-                        <ul className="lista-categorias">
-                          {porCategoriaRecurrente.map(({ categoria, items, total }) => (
-                            <li key={categoria}>
-                              <div className="categoria-item" onClick={() => setCategoriaRecurrenteExpandida(c => c === categoria ? null : categoria)}>
-                                <span className="categoria-item__icono">{emojiCat(categoria)}</span>
-                                <div className="categoria-item__info">
-                                  <span className="categoria-item__nombre">{categoria}</span>
-                                </div>
-                                <div className="categoria-item__derecha">
-                                  <span className="categoria-item__total">{formatearPesos(total)}</span>
-                                </div>
-                              </div>
-                              {categoriaRecurrenteExpandida === categoria && (
-                                <ul className="lista-gastos cuotas-detalle">
-                                  {[...items]
-                                    .sort((a, b) => parteRecurrente(b) - parteRecurrente(a))
-                                    .map(r => (
-                                      <li key={r.id} className="gasto-item">
-                                        <div className="gasto-item__info">
-                                          <span className="gasto-item__desc">{r.descripcion || r.categoria_nombre}</span>
-                                          <span className="gasto-item__fecha">
-                                            {r.medio_de_pago_nombre || 'Sin medio'}
-                                            {r.compartido && ' · compartido'}
-                                          </span>
-                                        </div>
-                                        <div className="gasto-item__derecha">
-                                          <span className="gasto-item__importe">{formatearPesos(parteRecurrente(r))}</span>
-                                        </div>
-                                      </li>
-                                    ))}
-                                </ul>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
+                        <>
+                          <div className="chips" style={{ margin: '0.5rem 0' }}>
+                            <button
+                              type="button"
+                              className={`chip ${vistaRecurrentes === 'categoria' ? 'chip--activo' : ''}`}
+                              onClick={() => cambiarVistaRecurrentes('categoria')}
+                            >
+                              Tipo de gasto
+                            </button>
+                            <button
+                              type="button"
+                              className={`chip ${vistaRecurrentes === 'medio' ? 'chip--activo' : ''}`}
+                              onClick={() => cambiarVistaRecurrentes('medio')}
+                            >
+                              Medio de pago
+                            </button>
+                          </div>
+
+                          {vistaRecurrentes === 'categoria' ? (
+                            <ul className="lista-categorias">
+                              {porCategoriaRecurrente.map(({ categoria, items, total }) => (
+                                <li key={categoria}>
+                                  <div className="categoria-item" onClick={() => setCategoriaRecurrenteExpandida(c => c === categoria ? null : categoria)}>
+                                    <span className="categoria-item__icono">{emojiCat(categoria)}</span>
+                                    <div className="categoria-item__info">
+                                      <span className="categoria-item__nombre">{categoria}</span>
+                                    </div>
+                                    <div className="categoria-item__derecha">
+                                      <span className="categoria-item__total">{formatearPesos(total)}</span>
+                                    </div>
+                                  </div>
+                                  {categoriaRecurrenteExpandida === categoria && listaRecurrentes(items, true)}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <ul className="lista-categorias">
+                              {porMedioRecurrente.map(({ medio, categorias: cats, total }) => (
+                                <li key={medio}>
+                                  <div
+                                    className="categoria-item"
+                                    onClick={() => {
+                                      setMedioRecurrenteExpandido(m => m === medio ? null : medio)
+                                      setCatDeMedioRecurrenteExpandida(null)
+                                    }}
+                                  >
+                                    <span className="categoria-item__icono">💳</span>
+                                    <div className="categoria-item__info">
+                                      <span className="categoria-item__nombre">{medio}</span>
+                                    </div>
+                                    <div className="categoria-item__derecha">
+                                      <span className="categoria-item__total">{formatearPesos(total)}</span>
+                                    </div>
+                                  </div>
+                                  {medioRecurrenteExpandido === medio && (
+                                    <ul className="lista-categorias">
+                                      {cats.map(({ categoria, items, total: totalCat }) => (
+                                        <li key={categoria}>
+                                          <div className="categoria-item" onClick={() => setCatDeMedioRecurrenteExpandida(c => c === categoria ? null : categoria)}>
+                                            <span className="categoria-item__icono">{emojiCat(categoria)}</span>
+                                            <div className="categoria-item__info">
+                                              <span className="categoria-item__nombre">{categoria}</span>
+                                            </div>
+                                            <div className="categoria-item__derecha">
+                                              <span className="categoria-item__total">{formatearPesos(totalCat)}</span>
+                                            </div>
+                                          </div>
+                                          {catDeMedioRecurrenteExpandida === categoria && listaRecurrentes(items, false)}
+                                        </li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
                       )}
                     </li>
                   </ul>
